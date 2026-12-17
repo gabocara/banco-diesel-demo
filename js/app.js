@@ -96,7 +96,7 @@
 
   const APPS = [
     { id: 'inyector-cr', nombre: 'Inyector Common Rail', desc: 'Prueba de inyectores CR: caudal, retorno, BIP e inductancia, paso a paso.', arte: 'inyector', activa: true },
-    { id: 'bomba-cr', nombre: 'Bomba Common Rail', desc: 'Caudal, presión y válvula dosificadora (ZME) de bombas CP1/CP3/HP.', arte: 'bomba', activa: false },
+    { id: 'bomba-cr', nombre: 'Bomba Common Rail', desc: 'Caudal, presión y válvula dosificadora (ZME) de bombas CP1/CP3/HP.', arte: 'bomba', activa: true, ruta: '#/app/bomba-cr' },
     { id: 'piezo', nombre: 'Inyector Piezo', desc: 'Inyectores piezoeléctricos con perfil de tensión.', arte: 'piezo', activa: false },
     { id: 'heui', nombre: 'HEUI', desc: 'Inyectores hidráulicos accionados por aceite (CAT / Navistar).', arte: 'heui', activa: false },
     { id: 'eui', nombre: 'EUI / EUP', desc: 'Inyector bomba y bomba unitaria electrónicos.', arte: 'eui', activa: false },
@@ -121,10 +121,12 @@
     if (!sesion() && h !== '#/login') { location.hash = '#/login'; return; }
     if (h === '#/login') { if (sesion()) { location.hash = '#/inicio'; return; } return vistaLogin(); }
     if (!h.startsWith('#/app/inyector-cr')) detenerPrueba(true);
+    if (!h.startsWith('#/app/bomba-cr')) detenerBomba(true);
     const rutas = {
       '#/inicio': ['Inicio', vistaInicio], '#/apps': ['Aplicaciones', vistaApps], '#/base': ['Base de datos', vistaBase],
       '#/historial': ['Historial', vistaHistorial], '#/clientes': ['Clientes', vistaClientes], '#/perfil': ['Perfil', vistaPerfil],
-      '#/config': ['Configuración', vistaConfig], '#/app/inyector-cr': ['Inyector Common Rail', vistaInyector]
+      '#/config': ['Configuración', vistaConfig], '#/app/inyector-cr': ['Inyector Common Rail', vistaInyector],
+      '#/app/bomba-cr': ['Bomba Common Rail', vistaBomba]
     };
     const ruta = Object.keys(rutas).find(k => h === k || h.startsWith(k + '?'));
     if (ruta) return marco(rutas[ruta][0], ruta, rutas[ruta][1]);
@@ -179,7 +181,7 @@
           ${it('#/apps', I.apps, 'Aplicaciones')}
           <div class="grupo">Pruebas</div>
           ${it('#/app/inyector-cr', I.iny, 'Inyector CR')}
-          ${it('#/app/bomba-cr', I.bomba, 'Bomba CR', 'pronto')}
+          ${it('#/app/bomba-cr', I.bomba, 'Bomba CR')}
           ${it('#/base', I.db, 'Base de datos')}
           ${it('#/historial', I.hist, 'Historial')}
           ${it('#/clientes', I.clientes, 'Clientes')}
@@ -228,7 +230,7 @@
         <div class="kpi"><div class="l">Pruebas registradas</div><div class="kv">${h.length}</div></div>
         <div class="kpi"><div class="l">Hoy</div><div class="kv">${h.filter(x => new Date(x.fecha).toDateString() === hoy).length}</div></div>
         <div class="kpi"><div class="l">Aprobados</div><div class="kv">${h.length ? Math.round(ok * 100 / h.length) : 0}%</div></div>
-        <div class="kpi"><div class="l">Planes de prueba</div><div class="kv">${window.INYECTORES.length}</div></div>
+        <div class="kpi"><div class="l">Planes de prueba</div><div class="kv">${window.INYECTORES.length + (window.BOMBAS ? window.BOMBAS.length : 0)}</div></div>
       </div>
       <h2 class="seccion-t">Aplicaciones</h2>
       ${tarjetasApps()}`;
@@ -361,7 +363,9 @@
   const tramaBanco = (a, b, c = 0, d = 0, f = 0, e = 0) => { const x = [0xEE, a, b, c, d, f, e]; x.push(x.slice(1).reduce((s, v) => s + v, 0) & 0xFF); return x; };
   const u16 = n => [n & 0xFF, (n >> 8) & 0xFF];
 
-  let P = null;   // estado de la prueba en curso
+  let P = null;   // estado de la prueba de inyector en curso
+  let PB = null;  // estado de la prueba de bomba en curso
+  let LOGT = null; // prueba cuyo log alimenta el monitor
   let timer = null;
 
   function filasPasos(iny) {
@@ -468,7 +472,7 @@
     if (P.corriendo) return;
     const iny = P.iny; nuevaPrueba(iny);
     const cfg = config();
-    P.modo = modo; P.corriendo = true; P.inicio = Date.now();
+    P.modo = modo; P.corriendo = true; P.inicio = Date.now(); LOGT = P;
     P.calidad = cfg.simular === 'bueno' ? 0.25 : cfg.simular === 'gastado' ? 1.4 : (Math.random() < .55 ? 0.3 : 0.9);
     P.live.ind = 180 + Math.random() * 60; P.live.res = 0.22 + Math.random() * 0.08;
     $('#log').innerHTML = '';
@@ -568,7 +572,7 @@
 
   function armarRegistro() {
     const aprobado = P.resultados.length > 0 && P.resultados.every(r => r.ok) && P.resultados.length === P.filas.length;
-    return { id: 'P' + Date.now(), fecha: Date.now(), codigo: P.iny.codigo, marca: P.iny.marca, modo: P.modo === 'rapida' ? 'Rápida' : 'Normal',
+    return { id: 'P' + Date.now(), fecha: Date.now(), tipo: 'iny', unidad: 'mm³', codigo: P.iny.codigo, marca: P.iny.marca, modo: P.modo === 'rapida' ? 'Rápida' : 'Normal',
       aprobado, cliente: '', vehiculo: '', canal: 1,
       filas: P.resultados.map(r => ({ nombre: r.fila.nombre, tipo: r.fila.tipo, nom: r.fila.nom, tol: r.fila.tol, valor: r.valor, ok: r.ok })) };
   }
@@ -638,10 +642,10 @@
   function tx(...a) { log('tx', linea('tx', tramaPC(...a)).txt); }
   function rx(...a) { log('rx', linea('rx', tramaBanco(...a)).txt); }
   function log(tipo, txt) {
-    const t = ((Date.now() - (P && P.inicio || Date.now())) / 1000).toFixed(1).padStart(6, ' ');
+    const base = LOGT || P || PB;
+    const t = ((Date.now() - (base && base.inicio || Date.now())) / 1000).toFixed(1).padStart(6, ' ');
     const l = { tipo, txt, t };
-    P && P.log.push(l);
-    if (P && P.log.length > 400) P.log.shift();
+    if (base) { base.log.push(l); if (base.log.length > 400) base.log.shift(); }
     escribirLog(l);
   }
   function escribirLog(l) {
@@ -657,23 +661,27 @@
   // ------------------------------------------------------------------ informe
   function mostrarInforme(reg, nuevo) {
     const cfg = config();
+    const esBomba = reg.tipo === 'bomba';
+    const unidad = reg.unidad || (esBomba ? 'ml' : 'mm³');
+    const pieza = esBomba ? 'Bomba' : 'Inyector';
+    const etqMed = t => esBomba ? (t === 'q' ? 'Caudal entregado' : 'Retorno / fuga') : (t === 'q' ? 'Caudal inyección' : 'Retorno');
     const fondo = document.createElement('div'); fondo.className = 'modal-fondo';
     fondo.innerHTML = `<div class="modal imprimible">
       <div class="mcab no-print"><h3>Informe de prueba</h3><button class="x" title="Cerrar">×</button></div>
       <div class="mcuerpo informe">
-        <div class="enc"><div><h2>${esc(cfg.taller)}</h2><div style="color:var(--suave)">Informe de prueba de inyector common rail</div></div>
+        <div class="enc"><div><h2>${esc(cfg.taller)}</h2><div style="color:var(--suave)">Informe de prueba de ${esBomba ? 'bomba' : 'inyector'} common rail</div></div>
           <div style="text-align:right;font-size:13px">${new Date(reg.fecha).toLocaleString('es-AR')}<br>N.º ${esc(reg.id)}</div></div>
         <div class="datos">
-          <div><b>Inyector</b>${esc(reg.marca)} ${esc(reg.codigo)}</div><div><b>Tipo de prueba</b>${esc(reg.modo)}</div><div><b>Técnico</b>${esc(cfg.tecnico)}</div>
+          <div><b>${pieza}</b>${esc(reg.marca)} ${esc(reg.codigo)}</div><div><b>Tipo de prueba</b>${esc(reg.modo)}</div><div><b>Técnico</b>${esc(cfg.tecnico)}</div>
           <div><b>Cliente</b><input id="icli" value="${esc(reg.cliente)}" placeholder="Nombre del cliente" style="width:100%;border:1px solid var(--borde);border-radius:6px;padding:6px"></div>
           <div><b>Vehículo</b><input id="iveh" value="${esc(reg.vehiculo)}" placeholder="Marca, modelo, patente" style="width:100%;border:1px solid var(--borde);border-radius:6px;padding:6px"></div>
           <div><b>Canal</b>1</div>
         </div>
         <table class="tabla"><thead><tr><th>Paso</th><th>Medición</th><th>Referencia</th><th>Rango</th><th>Medido</th><th>Resultado</th></tr></thead><tbody>
-        ${reg.filas.map(f => `<tr><td><b>${esc(f.nombre)}</b></td><td>${f.tipo === 'q' ? 'Caudal inyección' : 'Retorno'} (mm³)</td><td>${f1(f.nom)}</td><td>${f1(Math.max(0, f.nom - f.tol))} – ${f1(f.nom + f.tol)}</td><td><b>${f1(f.valor)}</b></td>
+        ${reg.filas.map(f => `<tr><td><b>${esc(f.nombre)}</b></td><td>${etqMed(f.tipo)} (${unidad})</td><td>${f1(f.nom)}</td><td>${f1(Math.max(0, f.nom - f.tol))} – ${f1(f.nom + f.tol)}</td><td><b>${f1(f.valor)}</b></td>
         <td><span class="pill ${f.ok ? 'ok' : 'mal'}">${f.ok ? 'OK' : 'FUERA'}</span></td></tr>`).join('')}</tbody></table>
         <div class="veredicto" style="background:${reg.aprobado ? 'var(--ok-bg)' : 'var(--mal-bg)'};color:${reg.aprobado ? '#15803d' : '#b91c1c'}">
-          ${reg.aprobado ? 'INYECTOR APROBADO: todos los pasos dentro de tolerancia' : 'INYECTOR RECHAZADO: hay pasos fuera de tolerancia'}</div>
+          ${reg.aprobado ? pieza.toUpperCase() + ' APROBADA: todos los pasos dentro de tolerancia' : pieza.toUpperCase() + ' RECHAZADA: hay pasos fuera de tolerancia'}</div>
         <div class="firma"><div>Firma del técnico</div><div>Conformidad del cliente</div></div>
       </div>
       <div class="mpie no-print"><button class="btn sec" id="icerrar">Cerrar</button><button class="btn sec" id="iguardar">Guardar datos</button><button class="btn" id="iimp">Imprimir / PDF</button></div>
@@ -706,8 +714,239 @@
     fondo.addEventListener('click', e => { if (e.target === fondo || e.target.classList.contains('x')) fondo.remove(); });
   }
 
+  // ================================================================== BOMBA CR
+  function filasPasosBomba(b) {
+    const filas = [];
+    b.pasos.forEach((s, i) => {
+      if (s.q > 0) filas.push({ paso: i, nombre: s.n, tipo: 'q', nom: s.q, tol: s.qt });
+      if (s.r > 0) filas.push({ paso: i, nombre: (s.q > 0 ? s.n + '(R)' : s.n), tipo: 'r', nom: s.r, tol: s.rt, sufijo: '(R)' });
+    });
+    return filas;
+  }
+
+  function tileB(ic, un, id, sinFlechas) {
+    return `<div class="tile"><div class="ic">${TI[ic]}${sinFlechas ? '' : TI.flechas}${TI.igual}</div>
+      <div class="vals"><div class="un">${un}</div><div class="v" id="${id}0">—</div><div class="v" id="${id}1">—</div><div class="v gris" id="${id}2">0</div></div></div>`;
+  }
+
+  function vistaBomba(c) {
+    const pedido = decodeURIComponent((location.hash.split('?')[1] || ''));
+    const bo = window.BOMBAS.find(i => i.codigo === pedido) || (PB && PB.bomba) || window.BOMBAS[0];
+    const cfg = config();
+    c.innerHTML = `
+      <div style="overflow-x:auto">
+      <div class="prueba" id="pruebaB">
+        <div class="p-sup">
+          <div class="p-izq">
+            <div class="foto"><svg viewBox="0 0 220 150" width="210" height="150">
+              <rect x="40" y="46" width="110" height="64" rx="10" fill="#9aa3ad"/><rect x="150" y="60" width="34" height="34" rx="5" fill="#6b7280"/>
+              <rect x="60" y="20" width="26" height="26" rx="4" fill="#6b7280"/><rect x="104" y="20" width="26" height="26" rx="4" fill="#6b7280"/>
+              <circle cx="78" cy="80" r="16" fill="#b9c1ca"/><circle cx="78" cy="80" r="6" fill="#4b5563"/>
+              <rect x="184" y="70" width="22" height="14" fill="#8c96a1"/><rect x="20" y="74" width="20" height="10" fill="#8c96a1"/></svg></div>
+            <div class="et">Part Number</div>
+            <select id="selBomba">${window.BOMBAS.map(i => `<option value="${esc(i.codigo)}" ${i.codigo === bo.codigo ? 'selected' : ''}>${esc(i.codigo)} · ${esc(i.familia)}</option>`).join('')}</select>
+            <div class="et">Familia</div><div class="val" style="font-size:13px">${esc(bo.familia)} · ${esc(bo.modelo)}</div>
+            <div class="et">Test Step</div><div class="val" id="pasoActB">—</div>
+          </div>
+          <div class="p-der">
+            <div class="p-titulo"><h2>Pump Test</h2><span class="estado-p" id="estadoPB">Listo</span></div>
+            <div class="p-cuerpo">
+              <div class="tiles">
+                ${tileB('rpm', '/min', 'brpm')}${tileB('q', 'ml', 'bq')}${tileB('ret', 'ml', 'br')}
+                ${tileB('p', 'MPa', 'bp')}${tileB('a', 'A', 'bz')}${tileB('reloj', 'S', 'btm', true)}
+              </div>
+              <div class="nota" style="margin-top:8px">Giro de la bomba, presión de rail, caudal entregado, retorno y corriente de la válvula dosificadora (ZME/IMV/SCV).</div>
+            </div>
+          </div>
+        </div>
+        <div class="p-medio">
+          <div class="opciones">
+            <label><input type="checkbox" id="bfwd" checked> FWD</label><label><input type="checkbox" id="brev"> REV</label>
+            <div style="height:20px"></div>
+            <label><input type="checkbox" id="bzme" checked> ZME</label><label><input type="checkbox" id="bret" checked> Retorno</label>
+          </div>
+          <div class="medidores">${medidor('bmQ', 'Q_Pump')}${medidor('bmR', 'Q_Ret')}${medidor('bmZ', 'I_ZME')}${medidor('bmP', 'P_Rail')}</div>
+          <div class="pasos" id="pasosB"></div>
+        </div>
+        <div class="fbar">
+          ${fb('F1', 'Keyboard', FI.teclado, 'k1')}${fb('F2', 'Help', FI.ayuda, 'k2')}${fb('F3', 'Set', FI.set, 'k3')}${fb('F4', 'Fast Test', FI.rapida, 'k4')}
+          ${fb('F5', 'Normal Test', FI.normal, 'k5')}${fb('F6', 'Stop', FI.stop, 'k6')}${fb('F7', 'Back', FI.volver, 'k7')}${fb('F8', 'Report', FI.informe, 'k8')}
+        </div>
+      </div></div>
+      <div class="monitor card" id="monitor" style="${cfg.monitor ? '' : 'display:none'}">
+        <div class="cab"><h3>Monitor de protocolo</h3><span class="chip"><span class="punto"></span>tramas reales del banco, valores simulados</span>
+        <button class="btn sec" id="limpiarB" style="margin-left:auto;padding:6px 12px">Limpiar</button></div>
+        <pre id="log"><span class="cm">// Esperando inicio de prueba de bomba…</span></pre>
+        <div class="nota">Verde = PC → banco · naranja = banco → PC. Motor: 33 01 (rpm). ZME: 33 02 (corriente ×100). Presión: 07 04 (cuentas = 1,19654 × bar + 415).</div>
+      </div>`;
+
+    if (!PB || PB.bomba.codigo !== bo.codigo || !PB.corriendo) nuevaPruebaB(bo);
+    pintarPasosB(); pintarTilesB();
+    $('#selBomba').addEventListener('change', e => { if (PB && PB.corriendo) { toast('Detené la prueba para cambiar de bomba'); e.target.value = PB.bomba.codigo; return; } location.hash = '#/app/bomba-cr?' + encodeURIComponent(e.target.value); });
+    $('#k4').addEventListener('click', () => iniciarB('rapida'));
+    $('#k5').addEventListener('click', () => iniciarB('normal'));
+    $('#k6').addEventListener('click', () => detenerBomba(false));
+    $('#k7').addEventListener('click', () => { location.hash = '#/inicio'; });
+    $('#k8').addEventListener('click', () => { if (!PB.resultados.length) { toast('Corré una prueba para generar el informe'); return; } mostrarInforme(armarRegistroB(), true); });
+    $('#k3').addEventListener('click', () => { location.hash = '#/config'; });
+    $('#k2').addEventListener('click', ayuda);
+    $('#k1').addEventListener('click', () => toast('Teclado en pantalla: disponible en la versión táctil'));
+    $('#limpiarB').addEventListener('click', () => { $('#log').innerHTML = ''; });
+    if (PB.log.length) PB.log.forEach(l => escribirLog(l));
+  }
+
+  function nuevaPruebaB(bomba) {
+    detenerBomba(true);
+    PB = { bomba, filas: filasPasosBomba(bomba), resultados: [], corriendo: false, paso: -1, fase: 'listo', t: 0, modo: null, log: [],
+      live: { rpm: 0, bar: 0, zme: 0, q: 0, r: 0, temp: 26 + Math.random() * 4 }, calidad: null, inicio: null };
+  }
+
+  function iniciarB(modo) {
+    if (PB.corriendo) return;
+    const bomba = PB.bomba; nuevaPruebaB(bomba);
+    const cfg = config();
+    PB.modo = modo; PB.corriendo = true; PB.inicio = Date.now(); LOGT = PB;
+    PB.calidad = cfg.simular === 'bueno' ? 0.25 : cfg.simular === 'gastado' ? 1.4 : (Math.random() < .55 ? 0.3 : 0.9);
+    $('#log').innerHTML = '';
+    log('cm', `// ${modo === 'rapida' ? 'Fast Test' : 'Normal Test'} · ${bomba.marca} ${bomba.codigo} (${bomba.familia}) · ${new Date().toLocaleTimeString('es-AR')}`);
+    log('cm', `// Inicialización: caudalímetros, DRV a ${bomba.freq} Hz, PID de presión (float32)`);
+    tx(0x02, 0x13, 0x00, 0x3C); tx(0x07, 0x02, 0x01, 0xB4); tx(0x07, 0x1A, 0x01, ...u16(bomba.freq));
+    const fl = v => Array.from(new Uint8Array(new Float32Array([v]).buffer));
+    tx(0x07, 0x09, ...fl(0.08)); tx(0x07, 0x0A, ...fl(0.01)); tx(0x07, 0x0B, 0, 0, 0, 0);
+    pintarPasosB();
+    siguientePasoB();
+    timer = setInterval(tickB, 200);
+  }
+
+  function siguientePasoB() {
+    PB.paso++;
+    if (PB.paso >= PB.bomba.pasos.length) return finalizarB();
+    const s = PB.bomba.pasos[PB.paso];
+    PB.fase = 'motor'; PB.t = 0;
+    PB.estab = PB.modo === 'rapida' ? 2 : 4;
+    PB.medir = Math.max(4, Math.round((s.cnt || 25) / (PB.modo === 'rapida' ? 6 : 2.5)));
+    PB.objetivo = {};
+    PB.filas.filter(f => f.paso === PB.paso).forEach(f => {
+      let desv = randn() * f.tol * 0.45 * PB.calidad;
+      if (PB.calidad > 1 && Math.random() < .6) desv = (Math.random() < .5 ? -1 : 1) * f.tol * (1.1 + Math.random() * .6);
+      PB.objetivo[f.tipo] = Math.max(0, f.nom + desv);
+    });
+    const cuentas = Math.round(s.bar * PRES_K + PRES_O);
+    const zmeC = Math.round((s.zme || 0) * 100);
+    log('cm', `// Paso ${s.n}: ${s.rpm} rpm · ${s.bar} bar → ${cuentas} cuentas · ZME ${f2(s.zme || 0)} A`);
+    tx(0x0A, 0x07, 0x01); tx(0x33, 0x01, ...u16(s.rpm)); tx(0x07, 0x04, ...u16(cuentas)); tx(0x33, 0x02, ...u16(zmeC)); tx(0x02, 0x10, ...u16(cuentas));
+    $('#pasoActB') && ($('#pasoActB').textContent = s.n);
+    pintarPasosB();
+  }
+
+  function tickB() {
+    if (!PB || !PB.corriendo) return;
+    const s = PB.bomba.pasos[PB.paso], L = PB.live, dt = 0.2;
+    PB.t += dt;
+    L.rpm += (s.rpm - L.rpm) * 0.22 + randn() * 3;
+    L.zme += ((s.zme || 0) - L.zme) * 0.3 + randn() * 0.02;
+    L.temp += (40 - L.temp) * 0.02 + randn() * 0.05;
+    const dif = s.bar - L.bar; L.bar += clamp(dif, -450 * dt, 450 * dt) + randn() * 1.5;
+    if (PB.fase === 'motor') {
+      if (Math.abs(L.rpm - s.rpm) < 40) { PB.fase = 'presion'; PB.t = 0; log('cm', `// Motor a ${s.rpm} rpm · consigna de presión enviada`); }
+    } else if (PB.fase === 'presion') {
+      if (Math.round(PB.t * 5) % 5 === 0) rx(0x03, 0x01, ...u16(Math.round(L.bar * PRES_K + PRES_O)), ...u16(Math.round(L.bar * PRES_K + PRES_O)));
+      if (Math.abs(dif) < 15) { PB.fase = 'estab'; PB.t = 0; }
+    } else if (PB.fase === 'estab') {
+      if (PB.t >= PB.estab) { PB.fase = 'medir'; PB.t = 0; log('cm', `// Midiendo ${PB.medir} s (caudal y retorno)…`); }
+    } else if (PB.fase === 'medir') {
+      const k = clamp(PB.t / PB.medir, 0, 1);
+      L.q = (PB.objetivo.q != null ? PB.objetivo.q : 0) * (0.6 + 0.4 * k) + randn() * (PB.objetivo.q || 0) * 0.02 * (1 - k);
+      L.r = (PB.objetivo.r != null ? PB.objetivo.r : (s.r || 0)) * (0.6 + 0.4 * k) + randn() * 0.4 * (1 - k);
+      if (Math.round(PB.t * 5) % 10 === 0) { tx(0x02, 0x0B, 0x02, s.cnt & 0xFF); rx(0x03, 0x01, ...u16(Math.round(L.bar * PRES_K + PRES_O)), ...u16(Math.round(L.bar * PRES_K + PRES_O))); rx(0x07, 0x1C, ...u16(Math.round(L.zme / (3.3 / 4095 / 20 / 0.025)))); }
+      if (PB.t >= PB.medir) cerrarPasoB();
+    }
+    pintarTilesB();
+  }
+
+  function cerrarPasoB() {
+    const s = PB.bomba.pasos[PB.paso];
+    PB.filas.filter(f => f.paso === PB.paso).forEach(f => {
+      const v = PB.objetivo[f.tipo];
+      PB.resultados.push({ fila: f, valor: v, ok: Math.abs(v - f.nom) <= f.tol + 1e-9 });
+    });
+    PB.live.q = 0; PB.live.r = 0;
+    pintarPasosB();
+    siguientePasoB();
+  }
+
+  function finalizarB() {
+    clearInterval(timer); timer = null;
+    PB.corriendo = false; PB.fase = 'fin';
+    log('cm', '// Fin de prueba: motor a 0, presión a 0 (07 04 335) y DRV apagada');
+    tx(0x33, 0x01, 0, 0); tx(0x0A, 0x07, 0x00); tx(0x07, 0x04, ...u16(335)); tx(0x07, 0x03, 0x01);
+    PB.live.rpm = 0; PB.live.bar = 0; PB.live.zme = 0; PB.live.q = 0; PB.live.r = 0;
+    pintarTilesB(); pintarPasosB();
+    const reg = armarRegistroB();
+    const h = historial(); h.push(reg); LS.set('historial', h);
+    toast(reg.aprobado ? 'Prueba finalizada: APROBADA' : 'Prueba finalizada: RECHAZADA');
+  }
+
+  function detenerBomba(silencioso) {
+    if (timer) { clearInterval(timer); timer = null; }
+    if (PB && PB.corriendo) {
+      PB.corriendo = false; PB.fase = 'detenido';
+      if (!silencioso) { log('cm', '// STOP: motor y presión cortados'); tx(0x33, 0x01, 0, 0); tx(0x07, 0x04, ...u16(335)); toast('Prueba detenida'); }
+      PB.live.rpm = 0; PB.live.bar = 0; PB.live.zme = 0; PB.live.q = 0; PB.live.r = 0;
+      if ($('#pruebaB')) { pintarTilesB(); pintarPasosB(); }
+    }
+  }
+
+  function armarRegistroB() {
+    const aprobado = PB.resultados.length > 0 && PB.resultados.every(r => r.ok) && PB.resultados.length === PB.filas.length;
+    return { id: 'B' + Date.now(), fecha: Date.now(), tipo: 'bomba', unidad: 'ml', codigo: PB.bomba.codigo, marca: PB.bomba.marca, modo: PB.modo === 'rapida' ? 'Rápida' : 'Normal',
+      aprobado, cliente: '', vehiculo: '', canal: 1,
+      filas: PB.resultados.map(r => ({ nombre: r.fila.nombre, tipo: r.fila.tipo, nom: r.fila.nom, tol: r.fila.tol, valor: r.valor, ok: r.ok })) };
+  }
+
+  function pintarTilesB() {
+    if (!$('#pruebaB') || !PB) return;
+    const s = PB.bomba.pasos[Math.max(0, Math.min(PB.paso, PB.bomba.pasos.length - 1))];
+    const L = PB.live, run = PB.corriendo, midiendo = PB.fase === 'medir';
+    setV('brpm0', s.rpm || 0); setV('brpm1', 50);
+    setV('brpm2', run ? Math.round(L.rpm) : 0, run ? (Math.abs(L.rpm - s.rpm) <= 50 ? 'ok' : 'mal') : 'gris');
+    setV('bq0', f1(s.q || 0)); setV('bq1', f1(s.qt || 0)); setV('bq2', f1(Math.max(0, L.q)), midiendo && s.q ? (Math.abs(L.q - s.q) <= s.qt ? 'ok' : 'mal') : 'ok');
+    setV('br0', f1(s.r || 0)); setV('br1', f1(s.rt || 0)); setV('br2', f1(Math.max(0, L.r)), midiendo && s.r ? (Math.abs(L.r - s.r) <= s.rt ? 'ok' : 'mal') : 'ok');
+    setV('bp0', f1((s.bar || 0) / 10)); setV('bp1', '1.0'); setV('bp2', f1(Math.max(0, L.bar) / 10), run && Math.abs(L.bar - s.bar) <= 10 ? 'ok' : (run ? 'mal' : 'ok'));
+    setV('bz0', f2(s.zme || 0)); setV('bz1', '0.30'); setV('bz2', f2(run ? Math.max(0, L.zme) : 0), run ? 'ok' : 'gris');
+    setV('btm0', PB.corriendo ? (PB.fase === 'medir' ? PB.medir : PB.estab) : 60);
+    setV('btm1', PB.corriendo && PB.fase === 'estab' ? Math.max(0, Math.ceil(PB.estab - PB.t)) : 0);
+    setV('btm2', PB.corriendo ? Math.max(0, Math.ceil((PB.fase === 'medir' ? PB.medir : PB.estab) - PB.t)) : 0, 'gris');
+    medidorSet('bmQ', s.q ? Math.max(0, s.q - s.qt) : 0, s.q ? s.q + s.qt : 0, L.q, midiendo && s.q ? Math.abs(L.q - s.q) > s.qt : false);
+    medidorSet('bmR', s.r ? Math.max(0, s.r - s.rt) : 0, s.r ? s.r + s.rt : 0, L.r, false);
+    medidorSet('bmZ', 0, Math.max(1, (s.zme || 1) * 1.3), run ? L.zme : 0, false);
+    medidorSet('bmP', 0, Math.max(100, (s.bar || 100) * 1.2), run ? Math.max(0, L.bar) : 0, false, true);
+    const ep = $('#estadoPB');
+    if (ep) {
+      const txt = { listo: 'Listo', motor: 'Acelerando bomba…', presion: 'Subiendo presión…', estab: 'Estabilizando…', medir: 'Midiendo…', fin: 'Finalizada', detenido: 'Detenida' }[PB.fase] || '';
+      ep.textContent = (PB.corriendo ? (PB.modo === 'rapida' ? 'Fast · ' : 'Normal · ') : '') + txt;
+      ep.className = 'estado-p' + (PB.corriendo ? ' run' : PB.fase === 'fin' ? ' fin' : '');
+    }
+    ['k4', 'k5', 'k8', 'k7'].forEach(k => { const b = document.getElementById(k); if (b) b.disabled = PB.corriendo && k !== 'k6'; });
+    const k6 = document.getElementById('k6'); if (k6) k6.disabled = !PB.corriendo;
+    const sel = $('#selBomba'); if (sel) sel.disabled = PB.corriendo;
+  }
+
+  function pintarPasosB() {
+    const cont = $('#pasosB'); if (!cont || !PB) return;
+    cont.innerHTML = PB.filas.map(f => {
+      const r = PB.resultados.find(x => x.fila === f);
+      const actual = PB.corriendo && f.paso === PB.paso;
+      return `<div class="paso ${actual ? 'actual' : ''}"><div class="nom">${esc(f.nombre)}</div>
+        <div class="ref">${f1(f.nom)}(${f1(Math.max(0, f.nom - f.tol))}-${f1(f.nom + f.tol)})${f.sufijo || ''}</div>
+        <div class="med ${r ? (r.ok ? 'ok' : 'mal') : ''}">${r ? f1(r.valor) : '0.0'}</div>
+        <div class="res ${r ? (r.ok ? 'ok' : 'mal') : ''}">${r ? (r.ok ? '✓' : '✗') : ''}</div></div>`;
+    }).join('');
+  }
+
   document.addEventListener('keydown', e => {
-    if (!location.hash.startsWith('#/app/inyector-cr') || document.querySelector('.modal-fondo')) return;
+    const enApp = location.hash.startsWith('#/app/inyector-cr') || location.hash.startsWith('#/app/bomba-cr');
+    if (!enApp || document.querySelector('.modal-fondo')) return;
     const m = { F2: 'k2', F3: 'k3', F4: 'k4', F5: 'k5', F6: 'k6', F7: 'k7', F8: 'k8' }[e.key];
     if (m) { e.preventDefault(); const b = document.getElementById(m); if (b && !b.disabled) b.click(); }
   });
